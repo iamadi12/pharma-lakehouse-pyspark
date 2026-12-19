@@ -1,5 +1,7 @@
 # Pharma Commercial Lakehouse (PySpark + Delta Lake)
 
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/iamadi12/pharma-lakehouse-pyspark)
+
 [![CI](https://github.com/iamadi12/pharma-lakehouse-pyspark/actions/workflows/ci.yml/badge.svg)](https://github.com/iamadi12/pharma-lakehouse-pyspark/actions/workflows/ci.yml)
 
 A compact medallion pipeline that turns raw pharma commercial feeds — weekly prescriptions (TRx/NRx),
@@ -15,6 +17,17 @@ and control-total audits.
                                                                             ▲
                                                           kpi_config.json ──┘   (+ control-total audit)
 ```
+
+
+## Run it in your browser (nothing to install)
+Click **Open in GitHub Codespaces** above (or **Code → Codespaces → Create codespace**).
+Dependencies install automatically; then run in the terminal:
+```bash
+python generate_data.py && python pipeline.py    # batch medallion pipeline
+pytest -q                                          # 7 tests
+docker compose up --build                          # Kafka -> Spark streaming -> Delta
+```
+When you're done, delete the codespace from github.com/codespaces to free your free-tier hours.
 
 ## What it demonstrates
 - **Medallion architecture** – bronze keeps raw data with `_ingested_at` / `_source_file`;
