@@ -7,6 +7,7 @@
 - Audit:  control totals reconcile TRx across layers
 """
 import json
+import os
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
@@ -14,17 +15,28 @@ from pyspark.sql import functions as F
 RAW, LAKE = "data/raw", "data/lake"
 
 
-def get_spark() -> tuple[SparkSession, str]:
-    builder = SparkSession.builder.appName("pharma-lakehouse")
-    try:  # use Delta Lake if delta-spark is installed, otherwise Parquet
-        from delta import configure_spark_with_delta_pip
-        builder = (builder
-                   .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-                   .config("spark.sql.catalog.spark_catalog",
-                           "org.apache.spark.sql.delta.catalog.DeltaCatalog"))
-        return configure_spark_with_delta_pip(builder).getOrCreate(), "delta"
-    except ImportError:
-        return builder.getOrCreate(), "parquet"
+def get_spark(app: str = "pharma-lakehouse",
+              extra_packages: list[str] | None = None) -> tuple[SparkSession, str]:
+    """Start Spark with Delta Lake when delta-spark is installed, otherwise Parquet.
+    Set LAKE_FORMAT=parquet to force Parquet (used by the test suite)."""
+    builder = (SparkSession.builder.appName(app)
+               .config("spark.sql.shuffle.partitions", "4"))
+    packages = list(extra_packages or [])
+    if os.environ.get("LAKE_FORMAT", "").lower() != "parquet":
+        try:
+            from delta import configure_spark_with_delta_pip
+            builder = (builder
+                       .config("spark.sql.extensions",
+                               "io.delta.sql.DeltaSparkSessionExtension")
+                       .config("spark.sql.catalog.spark_catalog",
+                               "org.apache.spark.sql.delta.catalog.DeltaCatalog"))
+            return (configure_spark_with_delta_pip(builder, extra_packages=packages)
+                    .getOrCreate(), "delta")
+        except ImportError:
+            pass
+    if packages:
+        builder = builder.config("spark.jars.packages", ",".join(packages))
+    return builder.getOrCreate(), "parquet"
 
 
 def save(df: DataFrame, layer: str, name: str, fmt: str) -> None:

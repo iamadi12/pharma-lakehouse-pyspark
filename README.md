@@ -1,5 +1,7 @@
 # Pharma Commercial Lakehouse (PySpark + Delta Lake)
 
+[![CI](https://github.com/iamadi12/pharma-lakehouse-pyspark/actions/workflows/ci.yml/badge.svg)](https://github.com/iamadi12/pharma-lakehouse-pyspark/actions/workflows/ci.yml)
+
 A compact medallion pipeline that turns raw pharma commercial feeds — weekly prescriptions (TRx/NRx),
 rep calls and an HCP master — into model-ready KPIs, with SCD Type 2 history, config-driven KPIs
 and control-total audits.
@@ -47,8 +49,60 @@ On **Databricks Free Edition**: upload the repo, run `generate_data.py`, then `p
 }
 ```
 
+## Real-time Rx events: Kafka → Spark Structured Streaming → Delta
+
+The same lakehouse, fed by a live event stream instead of weekly files.
+
+```
+ producer.py ──► Kafka topic rx_events ──► Spark Structured Streaming
+ (synthetic Rx                              │
+  events incl.        ┌─────────────────────┴───────────────────────────┐
+  duplicates,         ▼                                                 ▼
+  corrections,     BRONZE (append every raw message)       SILVER  parse + validate
+  late & bad          replayable, with offsets               → dedupe within a 2-day watermark
+  records)                                                    → MERGE per micro-batch on
+                                                                (hcp_id, brand, week_start),
+                                                                newest event wins
+                                                                       │
+                                                                       ▼
+                                                    GOLD  TRx/NRx by brand × ZIP3 × month
+                                                          + silver-vs-gold control total
+```
+
+**What it demonstrates**
+- **Kafka ingestion** with Spark Structured Streaming, checkpointed for exactly-once file output
+- **Watermarked de-duplication** (`dropDuplicatesWithinWatermark`): resent messages are dropped
+  while streaming state stays bounded
+- **Incremental upserts**: each micro-batch is merged into silver with Delta `MERGE`;
+  a row is replaced only by a strictly newer event, so late-arriving old events can't overwrite corrections
+- **Data quality at the edge**: malformed JSON, negative counts and NRx > TRx are rejected before silver
+- **Incremental batch mode**: `--once` uses `trigger(availableNow=True)` to process only new data
+  and stop, so the same job can run on a schedule (Airflow / Lakeflow Jobs)
+- **Docker Compose** stack (Kafka in KRaft mode + producer + Spark job) and a **pytest** suite run in
+  **GitHub Actions** on every push
+
+**Run with Docker** (Docker Desktop required):
+```bash
+docker compose up --build        # Kafka -> 1,000 events -> bronze/silver/gold in ./data/lake/stream
+docker compose down
+```
+
+**Run without Kafka** (same job, JSON files as the source):
+```bash
+pip install -r requirements.txt
+python -m streaming.producer --to-files data/stream_in --events 500
+python -m streaming.stream_rx --source files --input data/stream_in --once
+# add more events and run again: only the new files are processed
+```
+
+**Tests**
+```bash
+pip install -r requirements-dev.txt
+pytest -q          # batch pipeline + streaming: parsing, dedup, upsert rules, end-to-end incremental run
+```
+
 ## Ideas for extension
-- Incremental loads with `DeltaTable.merge` instead of full overwrites
+- Serve the gold layer to Snowflake (Spark Snowflake connector) or a Databricks SQL Warehouse
 - Orchestrate the layers as Databricks Lakeflow Jobs or an Airflow DAG
 - Deploy with Databricks Asset Bundles and run data-quality gates before each gold write
 
