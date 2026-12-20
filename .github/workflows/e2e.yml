@@ -28,7 +28,7 @@ jobs:
       - name: Produce 1,000 Rx events to Kafka
         run: docker compose run --rm producer
       - name: Spark Structured Streaming - Kafka -> bronze/silver/gold (Delta)
-        run: docker compose run --rm stream
+        run: docker compose run --rm --no-deps stream
       - name: Show streaming output tables
         if: always()
         run: find data/lake/stream -maxdepth 3 -type d | sort
