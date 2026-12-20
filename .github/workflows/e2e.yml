@@ -23,8 +23,12 @@ jobs:
         run: pip install -r requirements.txt
       - name: Batch pipeline on Delta Lake
         run: python generate_data.py && python pipeline.py
-      - name: Streaming stack - Kafka -> Spark -> Delta (Docker Compose)
-        run: docker compose up --build --abort-on-container-exit --exit-code-from stream
+      - name: Build images and start Kafka
+        run: docker compose build && docker compose up -d --wait kafka
+      - name: Produce 1,000 Rx events to Kafka
+        run: docker compose run --rm producer
+      - name: Spark Structured Streaming - Kafka -> bronze/silver/gold (Delta)
+        run: docker compose run --rm stream
       - name: Show streaming output tables
         if: always()
         run: find data/lake/stream -maxdepth 3 -type d | sort
