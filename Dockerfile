@@ -1,4 +1,5 @@
-FROM python:3.11-slim
+# Bookworm still ships Java 17 (newer Debian releases dropped it)
+FROM python:3.11-slim-bookworm
 
 # Spark needs a Java runtime
 RUN apt-get update \
